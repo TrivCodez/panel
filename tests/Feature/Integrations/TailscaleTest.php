@@ -195,6 +195,19 @@ test('the account page lists devices and matches machines by tailnet address, pu
     expect(TailscaleDevice::query()->where('machine_id', $db->id)->exists())->toBeFalse();
 });
 
+test('duplicate Tailscale hostnames do not link an arbitrary device to one machine', function () {
+    $workspace = Workspace::factory()->create();
+    $integration = tsAccount($workspace);
+    $machine = tsMachine($workspace, 'web-1');
+    $this->tailscale->device('web-1', '100.64.0.7');
+    $this->tailscale->device('web-1', '100.64.0.8');
+
+    $props = tsAccountProps($workspace, $integration);
+
+    expect(collect($props['devices'])->pluck('machine')->filter()->all())->toBe([])
+        ->and(collect($props['machines'])->pluck('id')->all())->toContain($machine->id);
+});
+
 test('add to tailnet makes a one-off key, deploys Tailscale with it, and links the device that turns up', function () {
     $workspace = Workspace::factory()->create();
     $integration = tsAccount($workspace);
