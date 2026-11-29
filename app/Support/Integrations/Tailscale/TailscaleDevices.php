@@ -93,6 +93,17 @@ final class TailscaleDevices
         $taken = $rows->pluck('machine_id')->filter()->all();
         $free = $machines->reject(fn (Machine $machine) => in_array($machine->id, $taken, true))->values();
 
+        // Count hostname candidates before linking rows, so row order can't
+        // turn multiple possible devices into an apparently unique match.
+        $hostnameMatches = [];
+        foreach ($rows->filter(fn (TailscaleDevice $candidate) => $candidate->machine_id === null && ! $candidate->external) as $candidate) {
+            foreach ($machines as $machine) {
+                if (self::byHostname($candidate, $machine)) {
+                    $hostnameMatches[$machine->id] = ($hostnameMatches[$machine->id] ?? 0) + 1;
+                }
+            }
+        }
+
         foreach ($rows->whereNull('machine_id') as $row) {
             if ($row->external) {
                 continue;
@@ -102,6 +113,9 @@ final class TailscaleDevices
                 foreach ($tests as $test) {
                     $found = $free->filter(fn (Machine $machine) => $test($row, $machine))->values();
                     if ($found->count() === 1) {
+                        if ($how === TailscaleDevice::HOSTNAME && ($hostnameMatches[$found->first()->id] ?? 0) !== 1) {
+                            continue;
+                        }
                         $match = $found->first();
                         break;
                     }
